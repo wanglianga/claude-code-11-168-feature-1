@@ -655,7 +655,7 @@ def snapshot(mid: str) -> dict:
     transfers = {}
     for t in db.q("SELECT * FROM transfers WHERE meeting_id=?", (mid,)):
         transfers.setdefault(t["user_id"], {})[t["deck_id"]] = transfer_dict(t)
-    return {
+    snap = {
         "meeting": describe_meeting(m),
         "members": [
             {"id": u["id"], "name": u["name"], "role": u["role"], "status": u["status"],
@@ -686,3 +686,23 @@ def snapshot(mid: str) -> dict:
         },
         "serverTime": now(),
     }
+    # Breakout rooms are attached per request via snapshot_for(); the base
+    # snapshot keeps its historical shape for the SSE broadcast path.
+    return snap
+
+
+def snapshot_for(mid: str, viewer_id: str) -> dict:
+    """Full snapshot for one viewer, including the breakout section scoped to
+    their visibility (board content is never bulk-exported here)."""
+    from . import breakout
+
+    snap = snapshot(mid)
+    viewer = user(viewer_id)
+    snap["breakout"] = {
+        "returnMode": breakout.RETURN_MODE,
+        "myRoomId": breakout.current_room_id(viewer_id),
+        "rooms": breakout.rooms_snapshot(mid, viewer_id),
+        "mainHall": breakout.main_hall_view(mid, viewer),
+        "myHistory": breakout.my_history(viewer_id),
+    }
+    return snap

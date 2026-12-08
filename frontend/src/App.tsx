@@ -12,9 +12,11 @@ import { MemberPanel } from "./components/MemberPanel";
 import { MaterialsPanel } from "./components/MaterialsPanel";
 import { BrowsingPanel } from "./components/BrowsingPanel";
 import { TransportPanel } from "./components/TransportPanel";
+import { BreakoutView } from "./components/breakout/BreakoutView";
 
 export function App() {
   const [screen, setScreen] = useState<"lobby" | "room">("lobby");
+  const [view, setView] = useState<"meeting" | "breakout">("meeting");
   const live = useLiveSession(screen === "room");
   const snap: Snapshot | null = live.snapshot;
   const me = snap?.members.find((m) => m.id === snap?.me?.id);
@@ -233,6 +235,9 @@ export function App() {
   const loadedCount = prep.loadedPages().length;
   const markerDeckId = deckMeta && deckMeta.deckId === targetDeckId ? targetDeckId : null;
   const pageCount = deckMeta?.pageCount ?? activeDeckSummary?.pageCount ?? 0;
+  const bo = snap.breakout;
+  const boPending = bo?.rooms.some((r) =>
+    r.members.some((rm) => rm.userId === me.id && rm.status === "PENDING")) ?? false;
 
   return (
     <div className="room">
@@ -251,6 +256,23 @@ export function App() {
 
       {toast && <div className={`toast ${toast.kind}`}>{toast.text}</div>}
 
+      <div className="view-switch">
+        <button className={view === "meeting" ? "active" : ""} onClick={() => setView("meeting")}>
+          会议演示
+        </button>
+        <button className={view === "breakout" ? "active" : ""} onClick={() => setView("breakout")}>
+          分组讨论
+          {boPending && <span className="bo-tab-dot" />}
+          {bo?.myRoomId && <span className="bo-switch-hint">在房</span>}
+        </button>
+      </div>
+
+      {view === "breakout" && bo ? (
+        <main className="room-body breakout-main">
+          <BreakoutView snap={snap} me={me} isHost={isHost} notify={notify}
+            refresh={() => live.forceRefresh().then(() => undefined)} />
+        </main>
+      ) : (
       <main className="room-body">
         <aside className="left-rail">
           <MemberPanel
@@ -433,6 +455,7 @@ export function App() {
           />
         </aside>
       </main>
+      )}
     </div>
   );
 }

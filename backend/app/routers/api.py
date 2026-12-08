@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .. import events, state, db, sim
+from .. import breakout
 from ..state import Err
 from ..state_helpers import now
 
@@ -87,6 +88,49 @@ class MarkerIn(BaseModel):
     note: str = ""
 
 
+# ------------------------------------------------------------- breakout rooms
+class RoomCreateIn(BaseModel):
+    name: str = ""
+    leaderUserId: str | None = None
+
+
+class RoomInviteIn(BaseModel):
+    userIds: list[str] = Field(default_factory=list)
+
+
+class RoomUserIn(BaseModel):
+    userId: str
+
+
+class InviteRespondIn(BaseModel):
+    accept: bool
+
+
+class DesignateIn(BaseModel):
+    userId: str
+    kind: str  # LEADER / DEPUTY
+
+
+class BoardPostIn(BaseModel):
+    clientOpId: str = Field(min_length=1, max_length=80)
+    content: str = Field(min_length=1, max_length=2000)
+    settleAfter: float = 0.0          # simulated receipt delay (seconds)
+    failAfter: float | None = None    # if set, the receipt finally fails
+
+
+class BoardVerifyIn(BaseModel):
+    clientOpId: str = Field(min_length=1, max_length=80)
+
+
+class SummaryAddIn(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    writeId: str | None = None
+
+
+class SummaryDecideIn(BaseModel):
+    publish: bool
+
+
 # ------------------------------------------------------------------ lifecycle
 @router.post("/meetings")
 def create(body: CreateIn):
@@ -108,7 +152,7 @@ def join(body: JoinIn):
 def me(request: Request):
     s, u, m = auth(request)
     state.touch_user(u["id"])
-    snap = run(state.snapshot, m["id"])
+    snap = run(state.snapshot_for, m["id"], u["id"])
     snap["me"] = {"id": u["id"], "name": u["name"], "role": u["role"], "status": u["status"]}
     snap["inviteCode"] = m["invite_code"]
     return ok(snap)
@@ -278,6 +322,142 @@ def markers(request: Request):
     return ok(run(state.list_markers, m["id"], u["id"]))
 
 
+# ------------------------------------------------------------- breakout rooms
+@router.post("/breakout/rooms")
+def create_room(body: RoomCreateIn, request: Request):
+    s, u, m = auth(request)
+    return ok(run(breakout.create_room, m["id"], u["id"], body.name, body.leaderUserId))
+
+
+@router.get("/breakout/rooms")
+def list_rooms(request: Request):
+    s, u, m = auth(request)
+    return ok({"rooms": breakout.rooms_snapshot(m["id"], u["id"]),
+               "myRoomId": breakout.current_room_id(u["id"]),
+               "returnMode": breakout.RETURN_MODE})
+
+
+@router.post("/breakout/rooms/{room_id}/invite")
+def invite_members(room_id: str, body: RoomInviteIn, request: Request):
+    s, u, m = auth(request)
+    run(breakout.invite, m["id"], u["id"], room_id, body.userIds)
+    return ok()
+
+
+@router.post("/breakout/rooms/{room_id}/invite/respond")
+def respond_invite(room_id: str, body: InviteRespondIn, request: Request):
+    s, u, m = auth(request)
+    run(breakout.respond_invite, m["id"], u["id"], room_id, body.accept)
+    return ok()
+
+
+@router.post("/breakout/rooms/{room_id}/invite/cancel")
+def cancel_invite(room_id: str, body: RoomUserIn, request: Request):
+    s, u, m = auth(request)
+    run(breakout.cancel_invite, m["id"], u["id"], room_id, body.userId)
+    return ok()
+
+
+@router.post("/breakout/rooms/{room_id}/leave")
+def leave_room(room_id: str, request: Request):
+    s, u, m = auth(request)
+    run(breakout.leave_room, m["id"], u["id"], room_id)
+    return ok()
+
+
+@router.post("/breakout/rooms/{room_id}/designate")
+def designate(room_id: str, body: DesignateIn, request: Request):
+    s, u, m = auth(request)
+    run(breakout.designate, m["id"], u["id"], room_id, body.userId, body.kind)
+    return ok()
+
+
+@router.post("/breakout/rooms/{room_id}/seal")
+def seal_room(room_id: str, request: Request):
+    s, u, m = auth(request)
+    run(breakout.end_breakout_early, m["id"], u["id"], room_id)
+    return ok({"mode": breakout.RETURN_MODE})
+
+
+@router.post("/breakout/end-all")
+def end_all_rooms(request: Request):
+    s, u, m = auth(request)
+    run(breakout.end_breakout_early, m["id"], u["id"], None)
+    return ok({"mode": breakout.RETURN_MODE})
+
+
+@router.post("/breakout/rooms/{room_id}/revoke")
+def revoke_room(room_id: str, request: Request):
+    s, u, m = auth(request)
+    run(breakout.revoke_room, m["id"], u["id"], room_id)
+    return ok()
+
+
+@router.get("/breakout/rooms/{room_id}/board")
+def board_list(room_id: str, request: Request):
+    s, u, m = auth(request)
+    return ok(run(breakout.board_list, m["id"], u["id"], room_id))
+
+
+@router.post("/breakout/rooms/{room_id}/board")
+def board_post(room_id: str, body: BoardPostIn, request: Request):
+    s, u, m = auth(request)
+    return ok(run(breakout.board_post, m["id"], u["id"], room_id,
+                  body.clientOpId, body.content, body.settleAfter, body.failAfter))
+
+
+@router.post("/breakout/rooms/{room_id}/board/verify")
+def board_verify(room_id: str, body: BoardVerifyIn, request: Request):
+    s, u, m = auth(request)
+    return ok(run(breakout.verify_write, m["id"], u["id"], room_id, body.clientOpId))
+
+
+@router.get("/breakout/rooms/{room_id}/summary")
+def summary_list(room_id: str, request: Request):
+    s, u, m = auth(request)
+    return ok(run(breakout.summary_list, m["id"], u["id"], room_id))
+
+
+@router.post("/breakout/rooms/{room_id}/summary")
+def summary_add(room_id: str, body: SummaryAddIn, request: Request):
+    s, u, m = auth(request)
+    return ok(run(breakout.add_summary_item, m["id"], u["id"], room_id,
+                  body.text, body.writeId))
+
+
+@router.post("/breakout/summary/{item_id}/decide")
+def summary_decide(item_id: str, body: SummaryDecideIn, request: Request):
+    s, u, m = auth(request)
+    run(breakout.decide_summary_item, m["id"], u["id"], item_id, body.publish)
+    return ok()
+
+
+@router.get("/breakout/main-hall")
+def main_hall(request: Request):
+    s, u, m = auth(request)
+    return ok(run(breakout.main_hall_view, m["id"], u))
+
+
+@router.get("/breakout/my-history")
+def my_history(request: Request):
+    s, u, m = auth(request)
+    return ok(breakout.my_history(u["id"]))
+
+
+@router.post("/breakout/settle")
+def settle_now(request: Request):
+    """Demo/test hook: resolve all scheduled in-flight receipts immediately.
+
+    Host-only. In normal operation the 1 s server ticker settles each receipt
+    at its scheduled time; this just fast-forwards the clock for the 20 s demo.
+    """
+    s, u, m = auth(request)
+    if u["role"] != "HOST":
+        raise HTTPException(403, "只有主持人可以推进模拟回执结算")
+    n = breakout.force_settle_all()
+    return ok({"resolved": n})
+
+
 # ----------------------------------------------------------------- simulation
 @router.get("/transport/plan")
 def transport_plan():
@@ -302,7 +482,7 @@ async def sse(request: Request):
 
     async def gen():
         try:
-            snap = await asyncio.to_thread(state.snapshot, mid)
+            snap = await asyncio.to_thread(state.snapshot_for, mid, uid_)
             yield "event: snapshot\ndata: " + json.dumps(
                 {"type": "snapshot", "payload": snap, "id": 0}) + "\n\n"
             while True:

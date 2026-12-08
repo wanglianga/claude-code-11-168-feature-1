@@ -67,6 +67,48 @@ export const api = {
   pauseScenario: () => request<any>("/transport/pause-scenario"),
   pageUrl: (deckId: string, page: number) =>
     `/api/decks/${encodeURIComponent(deckId)}/pages/${page}`,
+
+  // ----------------------------------------------------------- breakout rooms
+  createRoom: (name: string, leaderUserId?: string | null) =>
+    post("/breakout/rooms", { name, leaderUserId: leaderUserId ?? null }),
+  listRooms: () => request<any>("/breakout/rooms"),
+  inviteMembers: (roomId: string, userIds: string[]) =>
+    post(`/breakout/rooms/${encodeURIComponent(roomId)}/invite`, { userIds }),
+  respondInvite: (roomId: string, accept: boolean) =>
+    post(`/breakout/rooms/${encodeURIComponent(roomId)}/invite/respond`, { accept }),
+  cancelInvite: (roomId: string, userId: string) =>
+    post(`/breakout/rooms/${encodeURIComponent(roomId)}/invite/cancel`, { userId }),
+  leaveRoom: (roomId: string) => post(`/breakout/rooms/${encodeURIComponent(roomId)}/leave`),
+  designate: (roomId: string, userId: string, kind: "LEADER" | "DEPUTY") =>
+    post(`/breakout/rooms/${encodeURIComponent(roomId)}/designate`, { userId, kind }),
+  sealRoom: (roomId: string) => post(`/breakout/rooms/${encodeURIComponent(roomId)}/seal`),
+  endAllRooms: () => post("/breakout/end-all"),
+  revokeRoom: (roomId: string) => post(`/breakout/rooms/${encodeURIComponent(roomId)}/revoke`),
+  board: (roomId: string) =>
+    request<any>(`/breakout/rooms/${encodeURIComponent(roomId)}/board`),
+  boardPost: (
+    roomId: string,
+    clientOpId: string,
+    content: string,
+    opts: { settleAfter?: number; failAfter?: number | null } = {},
+  ) =>
+    post(`/breakout/rooms/${encodeURIComponent(roomId)}/board`, {
+      clientOpId,
+      content,
+      settleAfter: opts.settleAfter ?? 0,
+      failAfter: opts.failAfter ?? null,
+    }),
+  boardVerify: (roomId: string, clientOpId: string) =>
+    post(`/breakout/rooms/${encodeURIComponent(roomId)}/board/verify`, { clientOpId }),
+  summary: (roomId: string) =>
+    request<any>(`/breakout/rooms/${encodeURIComponent(roomId)}/summary`),
+  summaryAdd: (roomId: string, text: string, writeId?: string | null) =>
+    post(`/breakout/rooms/${encodeURIComponent(roomId)}/summary`, { text, writeId: writeId ?? null }),
+  summaryDecide: (itemId: string, publish: boolean) =>
+    post(`/breakout/summary/${encodeURIComponent(itemId)}/decide`, { publish }),
+  mainHall: () => request<any>("/breakout/main-hall"),
+  myHistory: () => request<any[]>("/breakout/my-history"),
+  settleNow: () => post("/breakout/settle"),
 };
 
 export async function fetchPageBytes(deckId: string, page: number, signal?: AbortSignal) {

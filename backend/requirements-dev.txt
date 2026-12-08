@@ -1,2 +1,6 @@
 -r requirements.txt
 pytest-asyncio==0.25.0
+# End-to-end browser tests (e2e/*.py); Chromium is installed via
+# `python -m playwright install chromium` (system libs are provided by the image).
+playwright==1.65.3
+requests==2.34.2

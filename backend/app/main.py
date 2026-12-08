@@ -16,6 +16,10 @@ DIST = ROOT.parent / "frontend" / "dist"
 
 def create_app(db_path: str | None = None, reset: bool = False) -> FastAPI:
     db.connect(Path(db_path) if db_path else None, reset=reset)
+    if reset:
+        from . import breakout
+
+        breakout.reset_schedules()
     app = FastAPI(title="远程跟会演示协作", version="1.0.0", docs_url="/api/docs",
                   openapi_url="/api/openapi.json")
     app.include_router(api.router)

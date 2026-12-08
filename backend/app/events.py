@@ -58,7 +58,10 @@ def count(mid: str) -> int:
 
 async def ticker():
     from . import state
+    from . import breakout
 
     while True:
         await asyncio.sleep(1.0)
         await asyncio.to_thread(state.tick)
+        # Drive late in-flight board-write receipts (idempotent no-op when empty).
+        await asyncio.to_thread(breakout.settle_due)

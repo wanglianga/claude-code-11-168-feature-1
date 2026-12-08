@@ -15,5 +15,8 @@ test:
 e2e:
 	cd backend && .venv/bin/python ../e2e/run_e2e.py && .venv/bin/python ../e2e/run_pause.py
 
+e2e-breakout:
+	cd backend && .venv/bin/python ../e2e/run_breakout.py
+
 compose-up:
 	docker compose up --build
